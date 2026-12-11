@@ -2,7 +2,7 @@ export default {
   async fetch(request): Promise<Response> {
     const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET,HEAD,POST,OPTIONS",
+      "Access-Control-Allow-Methods": "GET,HEAD,OPTIONS",
       "Access-Control-Max-Age": "86400",
     };
 
@@ -55,17 +55,33 @@ export default {
         }
       }
 
-      // Rewrite request to point to API URL. This also makes the request mutable
-      // so you can add the correct Origin header to make the API server think
-      // that this request is not cross-site.
-      request = new Request(apiUrl, {
-        method: request.method,
-        headers: filteredRequestHeaders,
-        body: request.body,
-        redirect: "follow",
-      });
-      request.headers.set("Origin", new URL(apiUrl).origin);
-      let response = await fetch(request);
+      // Follow redirects manually so every hop is checked against
+      // ALLOWED_TARGET_ORIGINS (redirect: "follow" only checked the first URL).
+      const MAX_REDIRECTS = 5;
+      let currentUrl = new URL(apiUrl);
+      let response: Response;
+      for (let hop = 0; ; hop++) {
+        const outgoing = new Request(currentUrl.toString(), {
+          method: request.method,
+          headers: filteredRequestHeaders,
+          redirect: "manual",
+        });
+        outgoing.headers.set("Origin", currentUrl.origin);
+        response = await fetch(outgoing);
+        const location = response.headers.get("Location");
+        if (response.status < 300 || response.status >= 400 || !location) {
+          break;
+        }
+        if (hop >= MAX_REDIRECTS) {
+          return new Response("Too many redirects", { status: 502 });
+        }
+        currentUrl = new URL(location, currentUrl);
+        if (!ALLOWED_TARGET_ORIGINS.has(currentUrl.origin)) {
+          return new Response("Forbidden: Redirect target origin not allowed", {
+            status: 403,
+          });
+        }
+      }
       // Recreate the response so you can modify the headers
 
       const filteredResponseHeaders = new Headers();
@@ -128,7 +144,7 @@ export default {
         // Handle standard OPTIONS request.
         return new Response(null, {
           headers: {
-            Allow: "GET, HEAD, POST, OPTIONS",
+            Allow: "GET, HEAD, OPTIONS",
           },
         });
       }
@@ -137,11 +153,7 @@ export default {
     if (request.method === "OPTIONS") {
       // Handle CORS preflight requests
       return handleOptions(request);
-    } else if (
-      request.method === "GET" ||
-      request.method === "HEAD" ||
-      request.method === "POST"
-    ) {
+    } else if (request.method === "GET" || request.method === "HEAD") {
       // Handle requests to the API server
       return handleRequest(request);
     } else {
