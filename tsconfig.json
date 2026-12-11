@@ -14,7 +14,7 @@
     /* Specify how TypeScript looks up a file from a given module specifier. */
     "moduleResolution": "Bundler",
     /* Specify type package names to be included without being referenced in a source file. */
-    "types": ["@cloudflare/workers-types/2023-07-01", "@cloudflare/vitest-pool-workers"],
+    "types": ["@cloudflare/vitest-plugin/types"],
     /* Enable importing .json files */
     "resolveJsonModule": true,
 
@@ -39,5 +39,5 @@
     /* Skip type checking all .d.ts files. */
     "skipLibCheck": true
   },
-  "include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.mts"]
 }

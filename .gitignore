@@ -1,2 +1,4 @@
 node_modules
+.wrangler/
+/src/worker-configuration.d.ts
 *.swp

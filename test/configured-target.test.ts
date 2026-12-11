@@ -1,5 +1,6 @@
-import { fetchMock, SELF } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { expect, it, vi } from "vitest";
+import { expectUpstreamRequests, reply } from "./upstream";
 
 vi.mock("../src/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config")>()),
@@ -9,15 +10,16 @@ vi.mock("../src/config", async (importOriginal) => ({
 it.each(["https://docs.example", "https://docs.example/"])(
   "serves %s when the configured root URL has no trailing slash",
   async (target) => {
-    fetchMock.activate();
-    fetchMock.disableNetConnect();
-    fetchMock.get("https://docs.example").intercept({ path: "/" }).reply(200, "root");
+    reply("root");
 
-    const response = await SELF.fetch(`https://proxy.example/?url=${encodeURIComponent(target)}`, {
-      headers: { Origin: "https://sitcon.org" },
-    });
+    const response = await exports.default.fetch(
+      `https://proxy.example/?url=${encodeURIComponent(target)}`,
+      {
+        headers: { Origin: "https://sitcon.org" },
+      },
+    );
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("root");
-    fetchMock.assertNoPendingInterceptors();
+    expectUpstreamRequests(["https://docs.example/"]);
   },
 );
