@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 const SITE = "https://sitcon.org";
 const SOUNDON = "https://feeds.soundon.fm/podcasts/429de7c0-0c71-4fc9-a2a3-fcc3a651988e.xml";
 const ANCHOR = "https://anchor.fm/s/10a17491c/podcast/rss";
+const METHODS = "GET, HEAD, OPTIONS";
 
 function callProxy(target: string | null = SOUNDON, init: RequestInit = {}) {
   const url = new URL("https://proxy.example/");
@@ -75,6 +76,8 @@ describe("target requests", () => {
   ] as const)("rejects %s before making an upstream request", async (url, status) => {
     const response = await callProxy(url);
     expect(response.status).toBe(status);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
+    expect(response.headers.get("Vary")).toBe("Origin");
     expect(outgoingUrls()).toEqual([]);
   });
 
@@ -83,12 +86,14 @@ describe("target requests", () => {
     const response = await callProxy();
     expect(response.status).toBe(status);
     expect(await response.text()).toBe("upstream response");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
   });
 
-  it("reports an upstream connection failure as 502", async () => {
+  it("reports an upstream connection failure as a readable 502", async () => {
     intercept(SOUNDON).replyWithError(new Error("fixture connection failure"));
     const response = await callProxy();
     expect(response.status).toBe(502);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
     expect(await response.text()).toBe("Upstream request failed");
   });
 });
@@ -133,6 +138,7 @@ describe("redirects", () => {
     });
     const response = await callProxy();
     expect(response.status).toBe(403);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
     expect(outgoingUrls()).toEqual([SOUNDON, relativeTarget]);
   });
 
@@ -146,6 +152,7 @@ describe("redirects", () => {
     );
     const response = await callProxy();
     expect(response.status).toBe(502);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
     expect(cancel).toHaveBeenCalledOnce();
     expect(outgoingUrls()).toEqual([SOUNDON]);
   });
@@ -160,6 +167,53 @@ describe("redirects", () => {
     if (count === 5) intercept(SOUNDON).reply(200, "sample response");
     const response = await callProxy();
     expect(response.status).toBe(status);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
     expect(fetch).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe("CORS and methods", () => {
+  it.each(["GET", "OPTIONS"])("rejects missing and unapproved origins for %s", async (method) => {
+    for (const headers of [new Headers(), new Headers({ Origin: "https://elsewhere.example" })]) {
+      const response = await callProxy(SOUNDON, { method, headers });
+      expect(response.status).toBe(403);
+      expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+      expect(response.headers.get("Vary")).toBe("Origin");
+    }
+    expect(outgoingUrls()).toEqual([]);
+  });
+
+  it.each([SITE, "https://elsewhere.example"])(
+    "returns 405 and Allow for POST from %s",
+    async (origin) => {
+      const response = await callProxy(SOUNDON, { method: "POST", headers: { Origin: origin } });
+      expect(response.status).toBe(405);
+      expect(response.headers.get("Allow")).toBe(METHODS);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+        origin === SITE ? SITE : null,
+      );
+      expect(outgoingUrls()).toEqual([]);
+    },
+  );
+
+  it.each([null, "x-request-id"])(
+    "handles preflight with request headers %s",
+    async (requested) => {
+      const headers = new Headers({ Origin: SITE, "Access-Control-Request-Method": "GET" });
+      if (requested) headers.set("Access-Control-Request-Headers", requested);
+      const response = await callProxy(null, { method: "OPTIONS", headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
+      expect(response.headers.get("Access-Control-Allow-Methods")).toBe(METHODS);
+      expect(response.headers.get("Access-Control-Allow-Headers")).toBe(requested);
+      expect(outgoingUrls()).toEqual([]);
+    },
+  );
+
+  it("answers ordinary OPTIONS without an upstream request", async () => {
+    const response = await callProxy(null, { method: "OPTIONS" });
+    expect(response.headers.get("Allow")).toBe(METHODS);
+    expect(response.headers.has("Access-Control-Allow-Methods")).toBe(false);
+    expect(outgoingUrls()).toEqual([]);
   });
 });
