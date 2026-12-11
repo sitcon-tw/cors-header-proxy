@@ -6,11 +6,12 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
+    "typecheck": "tsc --noEmit",
     "test": "vitest",
     "cf-typegen": "wrangler types"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.7.5",
+    "@cloudflare/vitest-pool-workers": "0.8.14",
     "@cloudflare/workers-types": "^4.20250403.0",
     "prettier": "^3.8.1",
     "typescript": "^5.5.2",
